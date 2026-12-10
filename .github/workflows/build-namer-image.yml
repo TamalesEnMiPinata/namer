@@ -1,0 +1,59 @@
+name: Build downloadable Namer image
+
+on:
+  push:
+    branches:
+      - build/namer-local-image-20261210
+    paths:
+      - .github/workflows/build-namer-image.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-linux-amd64:
+    name: Build and export Docker image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Check out upstream Namer at both merged fixes
+        uses: actions/checkout@v4
+        with:
+          repository: ThePornDatabase/namer
+          ref: 2f9f8c97fd0405fdd3afe1b4b1f402e8f2a1612a
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Build Linux amd64 Docker image
+        shell: bash
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          BUILD_DATE="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+          docker build --pull --platform linux/amd64 \
+            --build-arg "BUILD_DATE=${BUILD_DATE}" \
+            --build-arg "GIT_HASH=2f9f8c97fd0405fdd3afe1b4b1f402e8f2a1612a" \
+            --build-arg "PROJECT_VERSION=1.19.21-local.2f9f8c9" \
+            -t namer:custom .
+
+      - name: Export compressed image and checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker image inspect namer:custom --format 'Built {{.Os}}/{{.Architecture}}: {{.Id}}'
+          docker save namer:custom | gzip -1 > namer-custom-linux-amd64.tar.gz
+          sha256sum namer-custom-linux-amd64.tar.gz > namer-custom-linux-amd64.tar.gz.sha256
+          ls -lh namer-custom-linux-amd64.tar.gz
+          cat namer-custom-linux-amd64.tar.gz.sha256
+
+      - name: Upload Unraid-ready image artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: namer-custom-linux-amd64-2f9f8c9
+          path: |
+            namer-custom-linux-amd64.tar.gz
+            namer-custom-linux-amd64.tar.gz.sha256
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
